@@ -5,13 +5,13 @@ filename: "{manifest_name}_{ot_rcp_version.split('/')[-1]}_gsdk_{sdk_version}"
 sdk: "simplicity_sdk:2026.6.2"
 toolchain: "llvm:23.1.0"
 
-c_flags:
-  - -O2
-  - -flto=full
-
-ld_flags:
-  - -O2
-  - -flto=full
+toolchain_settings:
+  - option: llvm_compiler_option
+    value: -O2
+  - option: llvm_c++_compiler_option
+    value: -O2
+  - option: llvm_linker_option
+    value: -O2
 
 gbl:
   fw_type: openthread_rcp
@@ -64,7 +64,6 @@ c_defines:
   SL_IOSTREAM_EUSART_VCOM_PERIPHERAL: EUSART1
   SL_IOSTREAM_EUSART_VCOM_PERIPHERAL_NO: 1
   SL_IOSTREAM_EUSART_VCOM_BAUDRATE: 1000000
-  SL_IOSTREAM_EUSART_VCOM_FLOW_CONTROL_TYPE: SL_IOSTREAM_EUSART_UART_FLOW_CTRL_SOFT
   SL_IOSTREAM_EUSART_VCOM_TX_PORT: SL_GPIO_PORT_C
   SL_IOSTREAM_EUSART_VCOM_TX_PIN: 1
   SL_IOSTREAM_EUSART_VCOM_RX_PORT: SL_GPIO_PORT_C

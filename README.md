@@ -41,23 +41,18 @@ Run the build inside Nabu Casa's prebuilt container (which includes Simplicity S
 
 ```bash
 # Recommended default for unpatched OTBR (460800 baud, no flow control)
+mkdir -p outputs
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
+  -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$(pwd):/repo" \
   -w /repo \
-  -e OUT_UID="$(id -u)" \
-  -e OUT_GID="$(id -g)" \
-  --entrypoint /bin/bash \
   ghcr.io/nabucasa/silabs-firmware-builder:cf5d48af0aac8b31 \
-  -c '
-    set -euo pipefail
-    trap "chown -R \"${OUT_UID}:${OUT_GID}\" /repo/outputs /repo/build 2>/dev/null || true" EXIT
-    export HOME=/tmp/home && mkdir -p "$HOME"
-    /opt/venv/bin/python3 -m tools.build_project \
-      --manifest manifests/sonoff/dongle_plus_mg24/dongle_plus_mg24_openthread_rcp_460800_no_flow.yaml \
-      --build-dir build/sonoff_mg24 \
-      --output-dir outputs \
-      --output gbl --output hex --output out
-  '
+  --manifest manifests/sonoff/dongle_plus_mg24/dongle_plus_mg24_openthread_rcp_460800_no_flow.yaml \
+  --build-dir build/sonoff_mg24 \
+  --output-dir outputs \
+  --output gbl --output hex --output out
 ```
 
 Swap `--manifest` for any of the four files in `manifests/sonoff/dongle_plus_mg24/`.

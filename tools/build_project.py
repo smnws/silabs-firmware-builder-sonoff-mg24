@@ -55,9 +55,13 @@ def ensure_folder(path: str | pathlib.Path) -> pathlib.Path:
 
 def get_toolchain_default_paths() -> list[pathlib.Path]:
     """Return the path to the toolchain."""
-    paths = list(pathlib.Path("/opt/toolchains").glob("*"))
-    paths += [p for p in (PROJECTS_ROOT / "toolchains").glob("ATfE*") if p.is_dir()]
-    return [p for p in dict.fromkeys(p.resolve() for p in paths if p.is_dir())]
+    paths = sorted(pathlib.Path("/opt/toolchains").glob("*"))
+    paths += sorted(
+        p
+        for p in (PROJECTS_ROOT / "toolchains").glob("*")
+        if not p.name.startswith(".")
+    )
+    return list(dict.fromkeys(p.resolve() for p in paths if p.is_dir()))
 
 
 def get_apack_default_paths() -> list[pathlib.Path]:
@@ -602,20 +606,6 @@ def build_argument_parser() -> argparse.ArgumentParser:
         type=ensure_folder,
         default=get_apack_default_paths(),
         help="Path to a folder containing an slc adapter pack",
-    )
-    parser.add_argument(
-        "--c-flag",
-        action="append",
-        dest="c_flags",
-        default=[],
-        help="Additional C/CXX compiler flags",
-    )
-    parser.add_argument(
-        "--ld-flag",
-        action="append",
-        dest="ld_flags",
-        default=[],
-        help="Additional linker flags",
     )
     parser.add_argument(
         "--override",
@@ -1171,19 +1161,9 @@ def warning_flags(toolchain: Toolchain) -> list[str]:
 
 
 def assemble_build_flags(
-    build: ResolvedBuild,
-    c_flag_defines: list[str],
-    extra_c_flags: list[str] | None = None,
-    extra_ld_flags: list[str] | None = None,
+    build: ResolvedBuild, c_flag_defines: list[str]
 ) -> dict[str, list[str]]:
-    extra_c_flags = extra_c_flags or []
-    extra_ld_flags = extra_ld_flags or []
-
-    manifest_c_flags = build.manifest.config.get("c_flags", [])
-    manifest_cxx_flags = build.manifest.config.get("cxx_flags", manifest_c_flags)
-    manifest_ld_flags = build.manifest.config.get("ld_flags", [])
-
-    base_flags = (
+    c_flags = (
         c_flag_defines
         + [
             f"-ffile-prefix-map={src}={dst}"
@@ -1192,43 +1172,22 @@ def assemble_build_flags(
         + warning_flags(build.toolchain)
     )
 
-    c_flags = base_flags + manifest_c_flags + extra_c_flags
-    cxx_flags = base_flags + manifest_cxx_flags + extra_c_flags
-
-    ld_flags = (
-        [
+    return {
+        "C_FLAGS": c_flags,
+        "CXX_FLAGS": c_flags,
+        "LD_FLAGS": [
             # Ensure deterministic linking order
             "-Wl,--sort-section=name",
             # Kept for `validate_linker_wraps`. Non-alloc, so the GBL and HEX are
             # byte-identical with or without it.
             "-Wl,--emit-relocs",
-        ]
-        + manifest_ld_flags
-        + extra_ld_flags
-    )
-
-    return {
-        "C_FLAGS": c_flags,
-        "CXX_FLAGS": cxx_flags,
-        "LD_FLAGS": ld_flags,
+        ],
     }
 
 
 def cmake_configure_and_build(
     build: ResolvedBuild, build_flags: dict[str, list[str]]
 ) -> None:
-    # Replace SDK default -Oz with the last explicitly requested optimization level
-    opt_flags = [
-        f for f in build_flags["C_FLAGS"] if re.fullmatch(r"-O(?:[0123szg]|fast)", f)
-    ]
-    if opt_flags and build.project_cmake.exists():
-        cmake_text = build.project_cmake.read_text()
-        updated_text = re.sub(
-            r"(?<![A-Za-z0-9_-])-Oz(?![A-Za-z0-9_-])", opt_flags[-1], cmake_text
-        )
-        if updated_text != cmake_text:
-            build.project_cmake.write_text(updated_text)
-
     # The GBL is built in-process after the link, so neutralize the SDK's post-build
     # hook. CMake expects a semicolon-separated list for the command.
     cmake_post_build_command = ";".join([shutil.which("cmake"), "-E", "true"])
@@ -1387,15 +1346,7 @@ def main() -> None:
         }
     )
     exclude_definitions_from_lto(build, definitions)
-    cmake_configure_and_build(
-        build,
-        assemble_build_flags(
-            build,
-            c_flag_defines,
-            extra_c_flags=args.c_flags,
-            extra_ld_flags=args.ld_flags,
-        ),
-    )
+    cmake_configure_and_build(build, assemble_build_flags(build, c_flag_defines))
 
     validate_linker_wraps(
         elf_path=(build.cmake_dir / build.base_project_name).with_suffix(".out"),

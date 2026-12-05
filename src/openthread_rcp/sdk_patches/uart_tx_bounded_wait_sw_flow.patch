@@ -11,7 +11,55 @@
  #include <string.h>
  #include <stdbool.h>
  #include <stddef.h>
-@@ -778,19 +782,34 @@
+@@ -766,6 +770,47 @@
+   CORE_EXIT_ATOMIC();
+ }
+ 
++#define SL_IOSTREAM_UART_XOFF_STALL_TIMEOUT_MS  50U
++#define SL_IOSTREAM_UART_XOFF_TOTAL_TIMEOUT_MS  150U
++
++typedef struct {
++  uint32_t xoff_start_tick;
++  uint32_t call_start_tick;
++  uint32_t xoff_timeout_ticks;
++  uint32_t total_timeout_ticks;
++  bool xoff_active;
++  bool call_active;
++} xoff_wait_t;
++
++static inline void xoff_wait_reset_stall(xoff_wait_t *wait)
++{
++  wait->xoff_active = false;
++}
++
++static bool xoff_wait_timed_out(xoff_wait_t *wait)
++{
++#if defined(SL_CATALOG_SLEEPTIMER_PRESENT)
++  const uint32_t now = sl_sleeptimer_get_tick_count();
++  if (!wait->call_active) {
++    wait->xoff_timeout_ticks = sl_sleeptimer_ms_to_tick(SL_IOSTREAM_UART_XOFF_STALL_TIMEOUT_MS);
++    wait->total_timeout_ticks = sl_sleeptimer_ms_to_tick(SL_IOSTREAM_UART_XOFF_TOTAL_TIMEOUT_MS);
++    wait->call_start_tick = now;
++    wait->call_active = true;
++  } else if ((uint32_t)(now - wait->call_start_tick) >= wait->total_timeout_ticks) {
++    return true;
++  }
++  if (!wait->xoff_active) {
++    wait->xoff_start_tick = now;
++    wait->xoff_active = true;
++  } else if ((uint32_t)(now - wait->xoff_start_tick) >= wait->xoff_timeout_ticks) {
++    return true;
++  }
++  return false;
++#else
++#error "uart_tx_bounded_wait_sw_flow.patch requires sl_sleeptimer"
++#endif
++}
++
+ /***************************************************************************//**
+  * Internal stream write implementation
+  ******************************************************************************/
+@@ -778,18 +823,26 @@
    bool lf_to_crlf = false;
    sl_status_t status = SL_STATUS_FAIL;
  
@@ -23,6 +71,7 @@
  
  #if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
 +  bool em1_added = false;
++  bool tx_started = false;
    CORE_DECLARE_IRQ_STATE;
    CORE_ENTER_ATOMIC();
    if (uart_context->tx_idle == true && uart_context->enable_high_frequency) {
@@ -33,75 +82,46 @@
    CORE_EXIT_ATOMIC();
  #endif
  
++  xoff_wait_t xoff_wait = { 0 };
    uint32_t i = 0;
-+#if defined(SL_CATALOG_SLEEPTIMER_PRESENT)
-+  uint32_t xoff_start_tick = 0;
-+  uint32_t call_start_tick = 0;
-+  uint32_t xoff_timeout_ticks = 0;
-+  uint32_t total_timeout_ticks = 0;
-+  bool xoff_timer_active = false;
-+  bool call_timer_active = false;
-+#endif
-+
    while (i < buffer_length) {
      bool xon = false;
-     if (uart_context->sw_flow_control == true) {
-@@ -801,20 +820,63 @@
+@@ -801,20 +854,43 @@
        if ((lf_to_crlf == true) && (*c == '\n')) {
          status = uart_context->uart_periph->tx(uart_context, '\r');
          if (status != SL_STATUS_OK) {
 -          return status;
 +          break;
          }
++#if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
++        tx_started = true;
++#endif
        }
        status = uart_context->uart_periph->tx(uart_context, *c);
        if (status != SL_STATUS_OK) {
 -        return status;
 +        break;
        }
-+#if defined(SL_CATALOG_SLEEPTIMER_PRESENT)
-+      xoff_timer_active = false;
++#if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
++      tx_started = true;
 +#endif
++      xoff_wait_reset_stall(&xoff_wait);
        c++;
        i++;
 -    }         // Active wait if xon is false
-+    } else {
++    } else if (xoff_wait_timed_out(&xoff_wait)) {
 +      /*
-+       * Do not allow software XOFF (either continuous or oscillating) to block
-+       * the bare-metal RCP indefinitely and starve the watchdog.
-+       */
-+#if defined(SL_CATALOG_SLEEPTIMER_PRESENT)
-+      const uint32_t now = sl_sleeptimer_get_tick_count();
-+      if (!call_timer_active) {
-+        xoff_timeout_ticks = sl_sleeptimer_ms_to_tick(50);
-+        total_timeout_ticks = sl_sleeptimer_ms_to_tick(150);
-+        call_start_tick = now;
-+        call_timer_active = true;
-+      } else if ((uint32_t)(now - call_start_tick) >= total_timeout_ticks) {
-+        status = SL_STATUS_TIMEOUT;
-+        break;
-+      }
-+      if (!xoff_timer_active) {
-+        xoff_start_tick = now;
-+        xoff_timer_active = true;
-+      } else if ((uint32_t)(now - xoff_start_tick) >= xoff_timeout_ticks) {
-+        status = SL_STATUS_TIMEOUT;
-+        break;
-+      }
-+#else
-+      /*
-+       * If sleeptimer is absent, immediately abort blocked TX with timeout
-+       * rather than entering an unbounded spinlock.
++       * Do not allow held or oscillating XOFF to block the bare-metal RCP
++       * indefinitely and starve the watchdog.
 +       */
 +      status = SL_STATUS_TIMEOUT;
 +      break;
-+#endif
 +    }
    }
  
  #if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
 -  uart_context->uart_periph->tx_completed(context, true);
-+  if (i == 0) {
++  if (!tx_started) {
 +    CORE_ENTER_ATOMIC();
 +    if (em1_added && uart_context->tx_idle == false) {
 +      uart_context->tx_idle = true;
@@ -114,7 +134,7 @@
  #endif
  
    return status;
-@@ -845,7 +907,7 @@
+@@ -845,7 +921,7 @@
    }
  #endif
  
@@ -123,7 +143,7 @@
  
  #if (defined(SL_CATALOG_KERNEL_PRESENT))
    if (osKernelGetState() == osKernelRunning) {
-@@ -854,7 +916,7 @@
+@@ -854,7 +930,7 @@
      EFM_ASSERT(status == osOK);
    }
  #endif

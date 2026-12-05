@@ -44,7 +44,7 @@ cleanup() {
 trap cleanup EXIT
 
 CURL_OPTS=(-fsSL --retry 5 --retry-delay 2)
-if curl --help all 2>/dev/null | grep -q -- --retry-all-errors; then
+if curl --help all 2>/dev/null | grep -F -- --retry-all-errors >/dev/null; then
     CURL_OPTS+=(--retry-all-errors)
 else
     CURL_OPTS+=(--retry-connrefused)
@@ -72,7 +72,7 @@ test -x "${TMP_DIR}/${BASE_NAME}/bin/clang"
 test -f "${TMP_DIR}/${BASE_NAME}/bin/newlib.cfg"
 test -f "${TMP_DIR}/${BASE_NAME}/bin/newlib-nano.cfg"
 
-rm -rf "${TOOLCHAIN_DIR}/${BASE_NAME}"
+rm -rf "${TOOLCHAIN_DIR:?}/${BASE_NAME:?}"
 mv "${TMP_DIR}/${BASE_NAME}" "${TOOLCHAIN_DIR}/${BASE_NAME}"
 
 echo "Toolchain setup complete at ${TOOLCHAIN_DIR}/${BASE_NAME}"
