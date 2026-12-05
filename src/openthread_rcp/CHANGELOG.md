@@ -1,3 +1,9 @@
+# SL-OPENTHREAD/3.1.2.1_GitHub-fb274efe6
+Increased the maximum number of Thread child devices from 10 to 64 across all SONOFF Dongle Plus MG24 variants (matching upstream Nabu Casa #273).
+
+- Increased `OPENTHREAD_CONFIG_MLE_MAX_CHILDREN` from 10 to 64 on all four SONOFF Dongle Plus MG24 variants (`460800`/`1000000` × `no_flow`/`sw_flow`).
+- Synced build tooling with upstream Nabu Casa (`version_overrides.openthread_revision` support).
+
 # SL-OPENTHREAD/3.1.2.0_GitHub-fb274efe6
 Built with OpenThread 3.1.2 from Simplicity SDK 2026.6.2 and ATfE LLVM 23.1.0 LTO, adding no-flow and bounded-wait SW-flow SONOFF Dongle Plus MG24 variants.
 

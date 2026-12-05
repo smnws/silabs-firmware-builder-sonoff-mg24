@@ -3,7 +3,7 @@
 > [!NOTE]
 > **Unofficial community fork** of [NabuCasa/silabs-firmware-builder](https://github.com/NabuCasa/silabs-firmware-builder) — not affiliated with, maintained, or endorsed by Nabu Casa, Silicon Labs, or ITEAD/SONOFF. Compiled firmwares are intended solely for EFR32MG24 hardware and are provided as-is without warranty; flash at your own risk.
 
-Production OpenThread RCP builds for the **SONOFF Dongle Plus MG24** (`EFR32MG24A420F1536IM48`) built on **Simplicity SDK 2026.6.2** (`OpenThread 3.1.2.0`) with **Arm Toolchain for Embedded (ATfE) LLVM 23.1.0**, full LTO, and both no-flow-control and bounded-wait software flow-control variants.
+Production OpenThread RCP builds for the **SONOFF Dongle Plus MG24** (`EFR32MG24A420F1536IM48`) built on **Simplicity SDK 2026.6.2** (`OpenThread 3.1.2.1`) with **Arm Toolchain for Embedded (ATfE) LLVM 23.1.0**, full LTO, and both no-flow-control and bounded-wait software flow-control variants.
 
 ## Prebuilt Releases
 
@@ -11,7 +11,7 @@ If you only want to flash the firmware without building it yourself, download th
 
 ## SONOFF Dongle Plus MG24 Variants
 
-All variants share the same hardware configuration (`38.4 MHz` HFXO `CTUNE=130`, `EUSART1` on `PC1`/`PC2`, `WDOG0` hardware watchdog with crash dump, LLVM 23.1.0 `-O2` + `-flto=full`, and `disable_gp_rx_filter.patch`):
+All variants share the same hardware configuration (`38.4 MHz` HFXO `CTUNE=130`, `EUSART1` on `PC1`/`PC2`, `OPENTHREAD_CONFIG_MLE_MAX_CHILDREN=64`, `WDOG0` hardware watchdog with crash dump, LLVM 23.1.0 `-O2` + `-flto=full`, and `disable_gp_rx_filter.patch`):
 
 | Variant | Manifest | Baudrate | Flow Control | NCP TX / VCOM RX / Radio RX | Notes |
 | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -75,7 +75,7 @@ universal-silabs-flasher \
   --device /dev/serial/by-id/usb-SONOFF_SONOFF_Dongle_Plus_MG24_...-if00-port0 \
   --bootloader-reset rts_dtr \
   flash \
-  --firmware outputs/dongle_plus_mg24_openthread_rcp_460800_no_flow_3.1.2.0_GitHub-fb274efe6_gsdk_2026.6.2.gbl \
+  --firmware outputs/dongle_plus_mg24_openthread_rcp_460800_no_flow_3.1.2.1_GitHub-fb274efe6_gsdk_2026.6.2.gbl \
   --probe-methods bootloader:115200,ezsp:115200,spinel:460800,spinel:1000000
 ```
 
