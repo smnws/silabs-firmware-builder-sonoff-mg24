@@ -1,0 +1,13 @@
+diff --git a/thread/platform-abstraction/efr32/iostream_uart.c b/thread/platform-abstraction/efr32/iostream_uart.c
+index c9643cc..985df9f 100644
+--- a/thread/platform-abstraction/efr32/iostream_uart.c
++++ b/thread/platform-abstraction/efr32/iostream_uart.c
+@@ -218,7 +218,7 @@ otError otPlatUartSend(const uint8_t *aBuf, uint16_t aBufLength)
+     }
+ 
+     status = sl_iostream_write(sl_iostream_vcom_handle, aBuf, aBufLength);
+-    if (status == SL_STATUS_OK)
++    if (status == SL_STATUS_OK || status == SL_STATUS_TIMEOUT)
+     {
+         sTransmitDone = true;
+         error         = OT_ERROR_NONE;

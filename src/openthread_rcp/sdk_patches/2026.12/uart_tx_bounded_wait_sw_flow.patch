@@ -1,0 +1,152 @@
+diff --git a/platform_core/platform/service/iostream/src/sl_iostream_uart.c b/platform_core/platform/service/iostream/src/sl_iostream_uart.c
+index fd6f757..fe90aea 100644
+--- a/platform_core/platform/service/iostream/src/sl_iostream_uart.c
++++ b/platform_core/platform/service/iostream/src/sl_iostream_uart.c
+@@ -54,6 +54,10 @@
+ #include "sl_power_manager.h"
+ #endif
+ 
++#if defined(SL_CATALOG_SLEEPTIMER_PRESENT)
++#include "sl_sleeptimer.h"
++#endif
++
+ #include <string.h>
+ #include <stdbool.h>
+ #include <stddef.h>
+@@ -859,6 +863,47 @@ static void scan_for_ctrl_char(sl_iostream_uart_context_t * uart_context)
+   CORE_EXIT_ATOMIC();
+ }
+ 
++#define SL_IOSTREAM_UART_XOFF_STALL_TIMEOUT_MS  50U
++#define SL_IOSTREAM_UART_XOFF_TOTAL_TIMEOUT_MS  150U
++
++typedef struct {
++  uint32_t xoff_start_tick;
++  uint32_t call_start_tick;
++  uint32_t xoff_timeout_ticks;
++  uint32_t total_timeout_ticks;
++  bool xoff_active;
++  bool call_active;
++} xoff_wait_t;
++
++static inline void xoff_wait_reset_stall(xoff_wait_t *wait)
++{
++  wait->xoff_active = false;
++}
++
++static bool xoff_wait_timed_out(xoff_wait_t *wait)
++{
++#if defined(SL_CATALOG_SLEEPTIMER_PRESENT)
++  const uint32_t now = sl_sleeptimer_get_tick_count();
++  if (!wait->call_active) {
++    wait->xoff_timeout_ticks = sl_sleeptimer_ms_to_tick(SL_IOSTREAM_UART_XOFF_STALL_TIMEOUT_MS);
++    wait->total_timeout_ticks = sl_sleeptimer_ms_to_tick(SL_IOSTREAM_UART_XOFF_TOTAL_TIMEOUT_MS);
++    wait->call_start_tick = now;
++    wait->call_active = true;
++  } else if ((uint32_t)(now - wait->call_start_tick) >= wait->total_timeout_ticks) {
++    return true;
++  }
++  if (!wait->xoff_active) {
++    wait->xoff_start_tick = now;
++    wait->xoff_active = true;
++  } else if ((uint32_t)(now - wait->xoff_start_tick) >= wait->xoff_timeout_ticks) {
++    return true;
++  }
++  return false;
++#else
++#error "uart_tx_bounded_wait_sw_flow.patch requires sl_sleeptimer"
++#endif
++}
++
+ /***************************************************************************//**
+  * Internal stream write implementation
+  ******************************************************************************/
+@@ -871,18 +916,26 @@ static sl_status_t nolock_uart_write(void *context,
+   bool lf_to_crlf = false;
+   sl_status_t status = SL_STATUS_FAIL;
+ 
++  if (buffer_length == 0) {
++    return SL_STATUS_OK;
++  }
++
+   sl_atomic_load(lf_to_crlf, uart_context->lf_to_crlf);
+ 
+ #if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
++  bool em1_added = false;
++  bool tx_started = false;
+   CORE_DECLARE_IRQ_STATE;
+   CORE_ENTER_ATOMIC();
+   if (uart_context->tx_idle == true && uart_context->enable_high_frequency) {
+     uart_context->tx_idle = false;
+     sl_power_manager_add_em_requirement(SL_POWER_MANAGER_EM1);
++    em1_added = true;
+   }
+   CORE_EXIT_ATOMIC();
+ #endif
+ 
++  xoff_wait_t xoff_wait = { 0 };
+   uint32_t i = 0;
+   while (i < buffer_length) {
+     bool xon = false;
+@@ -894,20 +947,39 @@ static sl_status_t nolock_uart_write(void *context,
+       if ((lf_to_crlf == true) && (*c == '\n')) {
+         status = uart_context->uart_periph->tx(uart_context, '\r');
+         if (status != SL_STATUS_OK) {
+-          return status;
++          break;
+         }
++#if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
++        tx_started = true;
++#endif
+       }
+       status = uart_context->uart_periph->tx(uart_context, *c);
+       if (status != SL_STATUS_OK) {
+-        return status;
++        break;
+       }
++#if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
++      tx_started = true;
++#endif
++      xoff_wait_reset_stall(&xoff_wait);
+       c++;
+       i++;
+-    }         // Active wait if xon is false
++    } else if (xoff_wait_timed_out(&xoff_wait)) {
++      status = SL_STATUS_TIMEOUT;
++      break;
++    }
+   }
+ 
+ #if defined(SL_CATALOG_POWER_MANAGER_PRESENT) && !defined(SL_IOSTREAM_UART_FLUSH_TX_BUFFER)
+-  uart_context->uart_periph->tx_completed(context, true);
++  if (!tx_started) {
++    CORE_ENTER_ATOMIC();
++    if (em1_added && uart_context->tx_idle == false) {
++      uart_context->tx_idle = true;
++      sl_power_manager_remove_em_requirement(SL_POWER_MANAGER_EM1);
++    }
++    CORE_EXIT_ATOMIC();
++  } else {
++    uart_context->uart_periph->tx_completed(context, true);
++  }
+ #endif
+ 
+   return status;
+@@ -938,7 +1010,7 @@ static sl_status_t uart_write(void *context,
+   }
+ #endif
+ 
+-  nolock_uart_write(context, buffer, buffer_length);
++  sl_status_t write_status = nolock_uart_write(context, buffer, buffer_length);
+ 
+ #if (defined(SL_CATALOG_KERNEL_PRESENT))
+   if (osKernelGetState() == osKernelRunning) {
+@@ -948,7 +1020,7 @@ static sl_status_t uart_write(void *context,
+     (void)status;
+   }
+ #endif
+-  return SL_STATUS_OK;
++  return write_status;
+ }
+ 
+ /***************************************************************************//**
