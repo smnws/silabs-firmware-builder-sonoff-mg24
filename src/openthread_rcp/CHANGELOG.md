@@ -1,8 +1,21 @@
+# SL-OPENTHREAD/3.2.0.1_GitHub-e577777c3
+Hardening pre-release built with OpenThread 3.2.0 (revision 1, Thread 1.4) from Simplicity SDK 2026.12.0 and ATfE LLVM 23.1.0 LTO.
+
+- Bumped `version_overrides.openthread_revision` from `0` to `1` (`SL-OPENTHREAD/3.2.0.1_GitHub-e577777c3`) so hardened builds are distinct from the initial `beta.1` `3.2.0.0` images.
+- Fixed the `sw_flow` `scan_for_ctrl_char()` boundary bug and full-ring FIFO control-byte ordering bug in `sl_iostream_uart.c` (`uart_sw_flow_scan_boundary.patch`) so isolated `XON`/`XOFF` bytes and the oldest byte in a full or wrapped RX ring are scanned with a single LDMA pause per TX byte, newer `XON`/`XOFF` bytes read from the hardware FIFO in `__uart_async_rx_dma_callback()` clear `ctrl_char_scan_ptr` to `NULL` so older unscanned ring bytes cannot overwrite them, and `read_rx_buffer()`/`update_ring_buffer()` keep ordinary ring bytes in order and restore `ctrl_char_scan_ptr` once room is freed.
+- Clarified `uart_tx_drop_on_timeout.patch` behavior: timing out on `XOFF` reports completion so the superloop keeps servicing `WDOG0`, discarding the stalled HDLC chunk (up to `256 B`), which can truncate an in-flight frame or drop multiple frames queued in that chunk before OTBR recovers on subsequent frames.
+- Raised radio RX buffer count from `16` to `32` on both `460800` variants so all four variants have `32` radio RX buffers.
+- Set `OPENTHREAD_CONFIG_NCP_HDLC_TX_CHUNK_SIZE=256` on all four variants, reducing static RAM use in `sNcpRaw` by `1,792 B` and bounding each HDLC UART write to `256 B`.
+- Rounded the fractional clock divider in `EUSART_BaudrateSet()` to the nearest integer. On `38.4 MHz` HFXO, `460800` baud now uses `clkdiv=1080` (`-0.20%` error instead of `+0.40%`) and `1000000` baud uses `clkdiv=360` (`-0.26%` error instead of `+1.05%`).
+- Updated CSL scheduled TX to load `sli_ot_radio_interface_get_cca_threshold()` into `cslCsmaConfig.cca_threshold_dbm` so runtime CCA threshold changes apply to CSL transmissions.
+- Set `WDOG0_IRQn` priority to `1` so the watchdog warning handler preempts atomic sections (priority `3`) and priority-`5` peripheral interrupts to capture crash dumps during hangs.
+- Removed the redundant `memset` of `sReceiveBuffer` on every `processReceive()` call.
+
 # SL-OPENTHREAD/3.2.0.0_GitHub-e577777c3
 Pre-release built with OpenThread 3.2.0 (Thread 1.4) from Simplicity SDK 2026.12.0 and ATfE LLVM 23.1.0 LTO.
 
 - Updated all four SONOFF Dongle Plus MG24 variants (`460800` and `1000000` baud, `no_flow` and `sw_flow`) to Simplicity SDK 2026.12.0 (`SL-OPENTHREAD/3.2.0.0_GitHub-e577777c3`, Thread 1.4).
-- Interim pre-release for testing; firmware revision resets from `.1` to `.0`.
+- Interim `beta.1` pre-release for testing; firmware revision resets from `.1` to `.0`.
 - Retained the Green Power RX filter fix on all variants and the bounded-wait `XON`/`XOFF` watchdog fix (50 ms continuous stall, 150 ms per-write cap) on `sw_flow` variants.
 - Retained `OPENTHREAD_CONFIG_MLE_MAX_CHILDREN=64`, the `WDOG0` hardware watchdog with crash dumps, and doubled UART/radio buffers with `6 dBm` actual boot TX power on `1000000` variants.
 
