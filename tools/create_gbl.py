@@ -29,6 +29,32 @@ APP_SIGNATURE_SIZES = {
     1 << 1: 4,  # APPLICATION_SIGNATURE_CRC32
 }
 
+OPENTHREAD_PACKAGE_INFO_PATHS = (
+    # Gecko SDK and Simplicity SDK up to 2025.6.x
+    "protocol/openthread/include/sl_openthread_package_info.h",
+    # Simplicity SDK 2025.12.0 to 2026.6.x
+    "openthread/include/sl_openthread_package_info.h",
+    # Simplicity SDK 2026.12.0 and above
+    "thread/include/sl_openthread_package_info.h",
+)
+
+BTL_CONFIG_PATHS = (
+    # Gecko SDK and Simplicity SDK up to 2025.6.x
+    "platform/bootloader/config/btl_config.h",
+    # Simplicity SDK 2025.12.0 and above
+    "bootloader/platform/bootloader/config/btl_config.h",
+)
+
+
+def find_sdk_file(
+    sdk_path: pathlib.Path, candidates: tuple[str, ...]
+) -> pathlib.Path | None:
+    """Return the first existing candidate path under `sdk_path`."""
+    return next(
+        (path for rel_path in candidates if (path := sdk_path / rel_path).exists()),
+        None,
+    )
+
 
 def parse_c_header_defines(file_content: str) -> dict[str, str]:
     """
@@ -238,25 +264,7 @@ def create_gbl(
 
         ot_proj_path = project_root / "config/sl_openthread_generic_config.h"
         # The copied SDK is what was compiled, including `version_overrides.openthread_revision`
-        ot_sdk_path = next(
-            (
-                path
-                for path in (
-                    # Gecko SDK and Simplicity SDK up to 2025.6.x
-                    (
-                        copied_sdk_path
-                        / "protocol/openthread/include/sl_openthread_package_info.h"
-                    ),
-                    # Simplicity SDK 2025.12.0 and above
-                    (
-                        copied_sdk_path
-                        / "openthread/include/sl_openthread_package_info.h"
-                    ),
-                )
-                if path.exists()
-            ),
-            None,
-        )
+        ot_sdk_path = find_sdk_file(copied_sdk_path, OPENTHREAD_PACKAGE_INFO_PATHS)
 
         if ot_proj_path.exists():
             openthread_config_h = parse_c_header_defines(ot_proj_path.read_text())
@@ -273,19 +281,7 @@ def create_gbl(
 
     if "gecko_bootloader_version" in gbl_dynamic:
         gbl_dynamic.remove("gecko_bootloader_version")
-        btl_config_path = next(
-            (
-                path
-                for path in (
-                    # Gecko SDK and Simplicity SDK up to 2025.6.x
-                    (gsdk_path / "platform/bootloader/config/btl_config.h"),
-                    # Simplicity SDK 2025.12.0 and above
-                    (gsdk_path / "bootloader/platform/bootloader/config/btl_config.h"),
-                )
-                if path.exists()
-            ),
-            None,
-        )
+        btl_config_path = find_sdk_file(gsdk_path, BTL_CONFIG_PATHS)
         if btl_config_path is None:
             raise FileNotFoundError("Could not find bootloader btl_config.h")
 

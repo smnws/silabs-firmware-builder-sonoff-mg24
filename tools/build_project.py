@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from elftools.elf.elffile import ELFFile
 from ruamel.yaml import YAML
 
-from .create_gbl import create_gbl
+from .create_gbl import OPENTHREAD_PACKAGE_INFO_PATHS, create_gbl, find_sdk_file
 
 LOGGER = logging.getLogger(__name__)
 
@@ -53,15 +53,24 @@ def ensure_folder(path: str | pathlib.Path) -> pathlib.Path:
     return path
 
 
+def _discover_dirs(
+    roots: tuple[pathlib.Path, ...], pattern: str = "*"
+) -> list[pathlib.Path]:
+    """Return existing non-hidden directories across `roots` in priority order."""
+    paths = [
+        p
+        for root in roots
+        for p in sorted(root.glob(pattern))
+        if not p.name.startswith(".") and p.is_dir()
+    ]
+    return list(dict.fromkeys(p.resolve() for p in paths))
+
+
 def get_toolchain_default_paths() -> list[pathlib.Path]:
     """Return the path to the toolchain."""
-    paths = sorted(pathlib.Path("/opt/toolchains").glob("*"))
-    paths += sorted(
-        p
-        for p in (PROJECTS_ROOT / "toolchains").glob("*")
-        if not p.name.startswith(".")
+    return _discover_dirs(
+        (PROJECTS_ROOT / "toolchains", pathlib.Path("/opt/toolchains"))
     )
-    return list(dict.fromkeys(p.resolve() for p in paths if p.is_dir()))
 
 
 def get_apack_default_paths() -> list[pathlib.Path]:
@@ -74,7 +83,9 @@ def get_apack_default_paths() -> list[pathlib.Path]:
 
 def get_sdk_default_paths() -> list[pathlib.Path]:
     """Return the path to the SDK."""
-    return list(pathlib.Path("/opt/silabs/sdks").glob("*sdk*"))
+    return _discover_dirs(
+        (PROJECTS_ROOT / "sdks", pathlib.Path("/opt/silabs/sdks")), "*sdk*"
+    )
 
 
 def parse_override(override: str) -> tuple[str, dict | list]:
@@ -139,7 +150,9 @@ def load_sdks(paths: list[pathlib.Path]) -> dict[pathlib.Path, str]:
     sdks = {}
 
     for sdk in paths:
-        sdk_file = next(sdk.glob("*_sdk.slcs"))
+        sdk_file = next(sdk.glob("*_sdk.slcs"), None)
+        if sdk_file is None:
+            continue
         sdk_meta = yaml.load(sdk_file.read_text())
 
         sdk_id = sdk_meta["id"]
@@ -935,9 +948,9 @@ def patch_openthread_version(build: ResolvedBuild) -> None:
         return
 
     revision = version_overrides(build.manifest.config)["openthread_revision"]
-    package_info_h = (
-        build.copied_sdk_dir / "openthread/include/sl_openthread_package_info.h"
-    )
+    package_info_h = find_sdk_file(build.copied_sdk_dir, OPENTHREAD_PACKAGE_INFO_PATHS)
+    if package_info_h is None:
+        raise FileNotFoundError("Could not find OpenThread package info")
 
     # Silabs only ever bumps the first three components, the last is always 0
     text, count = re.subn(
@@ -1134,9 +1147,9 @@ def sdk_path_remaps(build: ResolvedBuild) -> dict[str, str]:
     }
 
 
-def warning_flags(toolchain: Toolchain) -> list[str]:
+def warning_flags(toolchain: Toolchain, sdk_version: str) -> list[str]:
     """Warnings that are errors, minus the ones the SDK cannot currently satisfy."""
-    return {
+    flags = {
         Toolchain.LLVM: [
             "-Wall",
             "-Wextra",
@@ -1159,6 +1172,18 @@ def warning_flags(toolchain: Toolchain) -> list[str]:
         ],
     }[toolchain]
 
+    if toolchain is Toolchain.LLVM and tuple(
+        int(p) for p in sdk_version.split(".")
+    ) >= (2026, 12):
+        flags.extend(
+            [
+                "-Wno-error=format",  # SDK 2026.12 `diagnostic.c` prints `uint32_t` with `%lx`
+                "-Wno-error=macro-redefined",  # SDK 2026.12 `sl_hal_emu.h` and `em_emu.h` both define `EMU_DCDCINIT_DEFAULT`
+            ]
+        )
+
+    return flags
+
 
 def assemble_build_flags(
     build: ResolvedBuild, c_flag_defines: list[str]
@@ -1169,7 +1194,7 @@ def assemble_build_flags(
             f"-ffile-prefix-map={src}={dst}"
             for src, dst in sdk_path_remaps(build).items()
         ]
-        + warning_flags(build.toolchain)
+        + warning_flags(build.toolchain, build.sdk_version)
     )
 
     return {

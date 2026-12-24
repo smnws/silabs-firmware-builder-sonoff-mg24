@@ -19,3 +19,4 @@ var/
 outputs/
 __pycache__/
 toolchains/
+sdks/
