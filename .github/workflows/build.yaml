@@ -79,6 +79,18 @@ jobs:
       - name: Setup ATfE toolchain
         run: ./tools/setup_toolchain.sh
 
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+
+      - name: Cache Simplicity SDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: sdks
+          key: sisdk-${{ hashFiles('tools/setup_sdk.sh') }}
+
+      - name: Setup Simplicity SDK
+        run: ./tools/setup_sdk.sh
+
       - name: Build firmware
         id: build-firmware
         env:

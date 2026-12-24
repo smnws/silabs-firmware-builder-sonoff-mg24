@@ -2,12 +2,14 @@ name: SONOFF Dongle Plus MG24 OpenThread RCP (460800, SW Flow)
 device: EFR32MG24A420F1536IM48
 base_project: src/openthread_rcp
 filename: "{manifest_name}_{ot_rcp_version.split('/')[-1]}_gsdk_{sdk_version}"
-sdk: "simplicity_sdk:2026.6.2"
+sdk: "simplicity_sdk:2026.12.0"
 toolchain: "llvm:23.1.0"
 
 toolchain_settings:
   - option: llvm_compiler_option
     value: -O2
+  - option: llvm_compiler_option
+    value: -Wno-error=deprecated-declarations
   - option: llvm_c++_compiler_option
     value: -O2
   - option: llvm_linker_option
@@ -18,10 +20,6 @@ gbl:
   ot_rcp_version: dynamic
   baudrate: 460800
   fw_variant: sw_flow
-
-version_overrides:
-  # Last component of the OpenThread version. Reset to 0 when the SDK is bumped.
-  openthread_revision: 1
 
 sdk_extension:
   - id: watchdog
@@ -34,9 +32,9 @@ add_components:
     package: watchdog
 
 sdk_patches:
-  - disable_gp_rx_filter.patch
-  - uart_tx_bounded_wait_sw_flow.patch
-  - uart_tx_drop_on_timeout.patch
+  - 2026.12/disable_gp_rx_filter.patch
+  - 2026.12/uart_tx_bounded_wait_sw_flow.patch
+  - 2026.12/uart_tx_drop_on_timeout.patch
 
 configuration:
   SL_IOSTREAM_EUSART_VCOM_FLOW_CONTROL_TYPE: SL_IOSTREAM_EUSART_UART_FLOW_CTRL_SOFT
