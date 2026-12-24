@@ -18,6 +18,14 @@
 #include "em_wdog.h"
 #include "em_rmu.h"
 #include "sl_clock_manager.h"
+#include "sl_core.h"
+
+#if WATCHDOG_ENABLE && defined(WDOG_IF_WARN)
+_Static_assert(WATCHDOG_WARN_IRQ_PRIORITY < CORE_ATOMIC_BASE_PRIORITY_LEVEL,
+               "WATCHDOG_WARN_IRQ_PRIORITY must preempt CORE_ATOMIC_BASE_PRIORITY_LEVEL");
+_Static_assert(WATCHDOG_WARN_IRQ_PRIORITY <= ((1U << __NVIC_PRIO_BITS) - 1U),
+               "WATCHDOG_WARN_IRQ_PRIORITY exceeds NVIC priority range");
+#endif
 
 // Defined in the legacy-HAL crash collector (faults.s). Entered with the
 // exception frame intact; saves crash data and resets via halInternalSysReset().
@@ -51,6 +59,7 @@ void watchdog_init(void)
 #if defined(WDOG_IF_WARN)
   NVIC_ClearPendingIRQ(WDOG0_IRQn);
   WDOGn_IntClear(DEFAULT_WDOG, WDOG_IF_WARN);
+  NVIC_SetPriority(WDOG0_IRQn, WATCHDOG_WARN_IRQ_PRIORITY);
   NVIC_EnableIRQ(WDOG0_IRQn);
   WDOGn_IntEnable(DEFAULT_WDOG, WDOG_IEN_WARN);
 #endif

@@ -24,6 +24,7 @@ requires:
   - name: emlib_rmu
   - name: clock_manager_runtime
   - name: ot_crash_handler
+  - name: sl_core
 template_contribution:
   - name: event_handler
     value:

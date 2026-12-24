@@ -19,8 +19,8 @@
 // </e>
 
 // <o WATCHDOG_PERIOD> Watchdog timeout period.
-// <i> Default: wdogPeriod_64k (~2s on the 32 kHz LFRCO). Warning interrupt
-// <i> fires at 75% (~1.5s); reset occurs at the full period.
+// <i> Default: wdogPeriod_128k (~4s on the 32 kHz LFRCO). Warning interrupt
+// <i> fires at 75% (~3s); reset occurs at the full period.
 // <wdogPeriod_2k=> wdogPeriod_2k / ~64ms
 // <wdogPeriod_4k=> wdogPeriod_4k / ~125ms
 // <wdogPeriod_8k=> wdogPeriod_8k / ~250ms
@@ -34,6 +34,11 @@
 // <q WATCHDOG_DEBUG_RUN> Keep counting during debug halt.
 // <i> Default: 0 (paused while a debugger has the core halted).
 #define WATCHDOG_DEBUG_RUN 0
+
+// <o WATCHDOG_WARN_IRQ_PRIORITY> Warning interrupt NVIC priority.
+// <0-15>
+// <i> Default: 1 (must preempt CORE_ATOMIC_BASE_PRIORITY_LEVEL).
+#define WATCHDOG_WARN_IRQ_PRIORITY 1
 
 // </h>
 
