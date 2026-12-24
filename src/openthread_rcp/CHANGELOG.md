@@ -1,3 +1,11 @@
+# SL-OPENTHREAD/3.2.0.0_GitHub-e577777c3
+Pre-release built with OpenThread 3.2.0 (Thread 1.4) from Simplicity SDK 2026.12.0 and ATfE LLVM 23.1.0 LTO.
+
+- Updated all four SONOFF Dongle Plus MG24 variants (`460800` and `1000000` baud, `no_flow` and `sw_flow`) to Simplicity SDK 2026.12.0 (`SL-OPENTHREAD/3.2.0.0_GitHub-e577777c3`, Thread 1.4).
+- Interim pre-release for testing; firmware revision resets from `.1` to `.0`.
+- Retained the Green Power RX filter fix on all variants and the bounded-wait `XON`/`XOFF` watchdog fix (50 ms continuous stall, 150 ms per-write cap) on `sw_flow` variants.
+- Retained `OPENTHREAD_CONFIG_MLE_MAX_CHILDREN=64`, the `WDOG0` hardware watchdog with crash dumps, and doubled UART/radio buffers with `6 dBm` actual boot TX power on `1000000` variants.
+
 # SL-OPENTHREAD/3.1.2.1_GitHub-fb274efe6
 Increased the maximum number of Thread child devices from 10 to 64 across all SONOFF Dongle Plus MG24 variants (matching upstream Nabu Casa #273).
 

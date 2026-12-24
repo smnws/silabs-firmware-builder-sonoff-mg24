@@ -3,7 +3,7 @@
 > [!NOTE]
 > **Unofficial community fork** of [NabuCasa/silabs-firmware-builder](https://github.com/NabuCasa/silabs-firmware-builder) — not affiliated with, maintained, or endorsed by Nabu Casa, Silicon Labs, or ITEAD/SONOFF. Compiled firmwares are intended solely for EFR32MG24 hardware and are provided as-is without warranty; flash at your own risk.
 
-Production OpenThread RCP builds for the **SONOFF Dongle Plus MG24** (`EFR32MG24A420F1536IM48`) built on **Simplicity SDK 2026.6.2** (`OpenThread 3.1.2.1`) with **Arm Toolchain for Embedded (ATfE) LLVM 23.1.0**, full LTO, and both no-flow-control and bounded-wait software flow-control variants.
+This interim test branch builds pre-release OpenThread RCP images for the **SONOFF Dongle Plus MG24** (`EFR32MG24A420F1536IM48`) on **Simplicity SDK 2026.12.0** (`OpenThread 3.2.0.0`) with **Arm Toolchain for Embedded (ATfE) LLVM 23.1.0**, full LTO, and both no-flow-control and bounded-wait software flow-control variants.
 
 ## Prebuilt Releases
 
@@ -21,8 +21,8 @@ All variants share the same hardware configuration (`38.4 MHz` HFXO `CTUNE=130`,
 | **`1000000` SW Flow** | [`dongle_plus_mg24_openthread_rcp_1000000_sw_flow.yaml`](manifests/sonoff/dongle_plus_mg24/dongle_plus_mg24_openthread_rcp_1000000_sw_flow.yaml) | `1000000` | `XON`/`XOFF` | `8192 B` / `1024 B` / `32` | High-speed UART with doubled UART/radio buffers, `6 dBm` actual boot TX power, and bounded-wait SW flow control |
 
 ### Key Firmware Fixes
-* **Software flow-control watchdog fix** (*`sw_flow` variants only*, `src/openthread_rcp/sdk_patches/uart_tx_bounded_wait_sw_flow.patch` + `uart_tx_drop_on_timeout.patch`): Stock SiSDK `nolock_uart_write()` spins indefinitely while `uart_context->xon == false`, starving the bare-metal OpenThread superloop and causing a `WDOG0` reset whenever the host holds `XOFF`. This patch caps continuous `XOFF` stalls at **50 ms** and elapsed time from the first `XOFF` stall within a write call at **150 ms** via `sl_sleeptimer_get_tick_count()` (computed lazily on XOFF for zero normal-path overhead), propagates `SL_STATUS_TIMEOUT` through `uart_write()`, and lets `uart_tx_drop_on_timeout.patch` drop the stalled frame cleanly so the watchdog stays serviced. (`no_flow` variants drop both patches because `sw_flow_control` is disabled, `xon` remains `true`, and `eusartHwFlowControlNone` never stalls TX.)
-* **Green Power RX filter fix** (*all variants*, `disable_gp_rx_filter.patch`): Prevents misclassification of zero-payload IEEE 802.15.4-2003 MAC commands.
+* **Software flow-control watchdog fix** (*`sw_flow` variants only*, `src/openthread_rcp/sdk_patches/2026.12/uart_tx_bounded_wait_sw_flow.patch` + `uart_tx_drop_on_timeout.patch`): Stock SiSDK `nolock_uart_write()` spins indefinitely while `uart_context->xon == false`, starving the bare-metal OpenThread superloop and causing a `WDOG0` reset whenever the host holds `XOFF`. This patch caps continuous `XOFF` stalls at **50 ms** and elapsed time from the first `XOFF` stall within a write call at **150 ms** via `sl_sleeptimer_get_tick_count()` (computed lazily on XOFF for zero normal-path overhead), propagates `SL_STATUS_TIMEOUT` through `uart_write()`, and lets `uart_tx_drop_on_timeout.patch` drop the stalled frame cleanly so the watchdog stays serviced. (`no_flow` variants drop both patches because `sw_flow_control` is disabled, `xon` remains `true`, and `eusartHwFlowControlNone` never stalls TX.) Simplicity SDK 2026.12.0 marks `SL_IOSTREAM_EUSART_UART_FLOW_CTRL_SOFT` deprecated, though it still aliases `SLI_IOSTREAM_EUSART_UART_FLOW_CTRL_SOFT`.
+* **Green Power RX filter fix** (*all variants*, `src/openthread_rcp/sdk_patches/2026.12/disable_gp_rx_filter.patch`): Prevents misclassification of zero-payload IEEE 802.15.4-2003 MAC commands.
 * **Hardware watchdog** (*all variants*, `nabucasa/watchdog`): Enables `WDOG0` (~4 s reset, ~3 s warning interrupt) with crash dump reporting.
 
 ---
@@ -36,8 +36,15 @@ Supported on `x86_64` and `arm64`/`aarch64` Linux hosts (SHA-256 verified):
 ./tools/setup_toolchain.sh
 ```
 
-### 2. Build with Docker
-Run the build inside Nabu Casa's prebuilt container (which includes Simplicity SDK `2026.6.1` and `2026.6.2`):
+### 2. Download Simplicity SDK 2026.12.0
+Fetch the pinned Simplicity SDK 2026.12.0 package into `sdks/` (SHA-256 verified):
+
+```bash
+./tools/setup_sdk.sh
+```
+
+### 3. Build with Docker
+Run the build inside Nabu Casa's prebuilt container. The container provides `slc-cli` 6.0.22 and Simplicity SDK `2026.6.1` and `2026.6.2`, and `tools/build_project.py` picks up Simplicity SDK `2026.12.0` from `sdks/`:
 
 ```bash
 # Recommended default for unpatched OTBR (460800 baud, no flow control)
@@ -70,7 +77,7 @@ universal-silabs-flasher \
   --device /dev/serial/by-id/usb-SONOFF_SONOFF_Dongle_Plus_MG24_...-if00-port0 \
   --bootloader-reset rts_dtr \
   flash \
-  --firmware outputs/dongle_plus_mg24_openthread_rcp_460800_no_flow_3.1.2.1_GitHub-fb274efe6_gsdk_2026.6.2.gbl \
+  --firmware outputs/dongle_plus_mg24_openthread_rcp_460800_no_flow_3.2.0.0_GitHub-e577777c3_gsdk_2026.12.0.gbl \
   --probe-methods bootloader:115200,ezsp:115200,spinel:460800,spinel:1000000
 ```
 
