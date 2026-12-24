@@ -29,11 +29,35 @@ has_matching_stamp() {
     [ -f "${STAMP_FILE}" ] && [ "$(cat "${STAMP_FILE}")" = "${SDK_SHA256}" ]
 }
 
+FORCE=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --force)
+            FORCE=1
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: $0 [--force]"
+            exit 0
+            ;;
+        *)
+            echo "Error: unknown argument '$1'. Usage: $0 [--force]" >&2
+            exit 1
+            ;;
+    esac
+done
+
 mkdir -p "${SDK_DIR}"
 
-if has_sdk_sentinel "${SDK_DIR}/${BASE_NAME}" && has_matching_stamp; then
+if [ "${FORCE}" -ne 1 ] && has_sdk_sentinel "${SDK_DIR}/${BASE_NAME}" && has_matching_stamp; then
     echo "SDK ${BASE_NAME} is already downloaded and configured."
     exit 0
+fi
+
+if { [ -e "${SDK_DIR}/${BASE_NAME}" ] || [ -L "${SDK_DIR}/${BASE_NAME}" ]; } \
+   && [ ! -f "${STAMP_FILE}" ] && [ "${FORCE}" -ne 1 ]; then
+    echo "Error: ${SDK_DIR}/${BASE_NAME} exists without a managed checksum stamp; refusing to overwrite. Pass --force to replace it." >&2
+    exit 1
 fi
 
 TMP_DIR="$(mktemp -d "${SDK_DIR}/.${BASE_NAME}.tmp.XXXXXX")"
@@ -68,10 +92,50 @@ if ! has_sdk_sentinel "${TMP_DIR}/${BASE_NAME}"; then
     exit 1
 fi
 
-rm -f "${STAMP_FILE}"
-rm -rf "${SDK_DIR:?}/${BASE_NAME:?}"
-mv "${TMP_DIR}/${BASE_NAME}" "${SDK_DIR}/${BASE_NAME}"
 printf '%s\n' "${SDK_SHA256}" > "${TMP_DIR}/stamp"
-mv "${TMP_DIR}/stamp" "${STAMP_FILE}"
+
+OLD_PARENT=""
+OLD_DIR=""
+if [ -e "${SDK_DIR}/${BASE_NAME}" ] || [ -L "${SDK_DIR}/${BASE_NAME}" ]; then
+    OLD_PARENT="$(mktemp -d "${SDK_DIR}/.${BASE_NAME}.old.XXXXXX")"
+    OLD_DIR="${OLD_PARENT}/${BASE_NAME}"
+    if ! mv "${SDK_DIR}/${BASE_NAME}" "${OLD_DIR}"; then
+        rmdir "${OLD_PARENT}" 2>/dev/null || true
+        echo "Error: failed to move existing ${BASE_NAME} aside." >&2
+        exit 1
+    fi
+fi
+
+restore_old_sdk() {
+    if [ -e "${SDK_DIR}/${BASE_NAME}" ] || [ -L "${SDK_DIR}/${BASE_NAME}" ]; then
+        if ! rm -rf "${SDK_DIR:?}/${BASE_NAME:?}"; then
+            [ -n "${OLD_DIR}" ] && echo "Error: rollback failed; previous ${BASE_NAME} preserved at ${OLD_DIR}." >&2
+            return 0
+        fi
+    fi
+    if [ -n "${OLD_DIR}" ] && { [ -e "${OLD_DIR}" ] || [ -L "${OLD_DIR}" ]; }; then
+        if mv "${OLD_DIR}" "${SDK_DIR}/${BASE_NAME}"; then
+            rmdir "${OLD_PARENT}" 2>/dev/null || true
+        else
+            echo "Error: rollback failed; previous ${BASE_NAME} preserved at ${OLD_DIR}." >&2
+        fi
+    fi
+}
+
+if ! mv "${TMP_DIR}/${BASE_NAME}" "${SDK_DIR}/${BASE_NAME}"; then
+    restore_old_sdk
+    echo "Error: failed to move extracted ${BASE_NAME} into place." >&2
+    exit 1
+fi
+
+if ! mv "${TMP_DIR}/stamp" "${STAMP_FILE}"; then
+    restore_old_sdk
+    echo "Error: failed to write checksum stamp ${STAMP_FILE}." >&2
+    exit 1
+fi
+
+if [ -n "${OLD_PARENT}" ]; then
+    rm -rf "${OLD_PARENT}"
+fi
 
 echo "SDK setup complete at ${SDK_DIR}/${BASE_NAME}"
