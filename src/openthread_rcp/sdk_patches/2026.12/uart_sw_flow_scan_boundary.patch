@@ -1,0 +1,141 @@
+diff --git a/platform_core/platform/service/iostream/src/sl_iostream_uart.c b/platform_core/platform/service/iostream/src/sl_iostream_uart.c
+index fd6f757..c35b162 100644
+--- a/platform_core/platform/service/iostream/src/sl_iostream_uart.c
++++ b/platform_core/platform/service/iostream/src/sl_iostream_uart.c
+@@ -779,50 +779,27 @@ static sl_status_t uart_deinit(void *stream)
+  ******************************************************************************/
+ static void scan_for_ctrl_char(sl_iostream_uart_context_t * uart_context)
+ {
+-  // Since RX is buffered, everytime a TX is attempted, a check must be made to validate if a control
+-  // character was received since the last TX call. Check between the last scanned data, and the
+-  // newest data received from the bus.
+-  //
+-  // [scanned data| unscanned data | reception room ]
+-  //      scan ptr^     newest byte^
+-  //               <=====Scan======
+-  //
+-  // Scan in reverse order, as only the latest control character is of interest. For example, if
+-  // [XOFF,XOFF,XON] is received, only the last XON byte is to be considered. Once scan is complete,
+-  // move the scan pointer to the end of the newest data section so that the next scan will only check
+-  // unscanned data, making the check faster.
+-  //
+-  // [     scanned unread data     | reception room ]
+-  //                       scan ptr^
+-  //                    newest byte^
+-  //
+-  // Note: The scan pointer will also be updated when RX buffer is read by user to accelerate the scan.
++  // ctrl_char_scan_ptr points to the first unscanned byte in [rx_buffer, rx_buffer + rx_buffer_len),
++  // or NULL when the ring is full and all bytes are scanned or superseded.
++  // Unscanned bytes span the cyclic half-open range [ctrl_char_scan_ptr, write_ptr).
+ 
+   const uint8_t *current_byte;
+-  uint8_t *newest_byte;
++  uint8_t *write_ptr = NULL;
++  bool dma_full = false;
+   bool rx_empty;
+   sl_status_t status;
+   CORE_DECLARE_IRQ_STATE;
+ 
+-  // No data to be scanned
+-  if (rx_buffer_empty(uart_context)) {
+-    SL_LOG_DEBUG_ASSERT(uart_context->ctrl_char_scan_ptr == uart_context->rx_read_ptr);
+-    return;
+-  }
+-
+   CORE_ENTER_ATOMIC();
+   status = sli_iostream_dmadrv_pause_transfer(uart_context->rx_dma.channel);
+   SL_LOG_DEBUG_ASSERT(status == SL_STATUS_OK);
+ 
+-  // Get the newest byte received
+-  newest_byte = __get_write_ptr(uart_context) - 1;
+-  if (newest_byte < uart_context->rx_buffer) {
+-    // Wrap newest byte ptr around the ring buffer
+-    newest_byte = uart_context->rx_buffer + (uart_context->rx_buffer_len - 1);
++  rx_empty = __rx_buffer_empty(uart_context);
++  if (!rx_empty) {
++    dma_full = __rx_buffer_full(uart_context);
++    write_ptr = dma_full ? uart_context->rx_read_ptr : __get_write_ptr(uart_context);
+   }
+ 
+-  rx_empty = uart_context->rx_empty;
+-
+   status = sli_iostream_dmadrv_resume_transfer(uart_context->rx_dma.channel);
+   SL_LOG_DEBUG_ASSERT(status == SL_STATUS_OK);
+   (void)status;
+@@ -835,25 +812,28 @@ static void scan_for_ctrl_char(sl_iostream_uart_context_t * uart_context)
+     goto exit;
+   }
+ 
+-  // Scan the entire buffer until we reach the position of the last scan,
+-  // or until we find the newest control character
+-  current_byte = newest_byte;
+-  while (current_byte != uart_context->ctrl_char_scan_ptr) {
++  if (uart_context->ctrl_char_scan_ptr == NULL
++      || (!dma_full && write_ptr == uart_context->ctrl_char_scan_ptr)) {
++    goto exit;
++  }
++
++  current_byte = write_ptr;
++  do {
++    if (current_byte == uart_context->rx_buffer) {
++      current_byte = uart_context->rx_buffer + (uart_context->rx_buffer_len - 1);
++    } else {
++      current_byte--;
++    }
++
+     if (*current_byte == UARTXON || *current_byte == UARTXOFF) {
+       // Found latest control character, apply it and break early.
+       sl_atomic_store(uart_context->xon, (*current_byte == UARTXON));
+       break;
+     }
+-
+-    // Decrement and wrap current byte ptr around the ring buffer
+-    current_byte--;
+-    if (current_byte < uart_context->rx_buffer) {
+-      current_byte = uart_context->rx_buffer + (uart_context->rx_buffer_len - 1);
+-    }
+-  }
++  } while (current_byte != uart_context->ctrl_char_scan_ptr);
+ 
+   // Update scan pointer
+-  uart_context->ctrl_char_scan_ptr = newest_byte;
++  uart_context->ctrl_char_scan_ptr = dma_full ? NULL : write_ptr;
+ 
+   exit:
+   CORE_EXIT_ATOMIC();
+@@ -1347,6 +1327,15 @@ static void update_ring_buffer(sl_iostream_uart_context_t * uart_context, size_t
+   // Sanity check rx_ptr didn't overflow
+   SL_LOG_DEBUG_ASSERT(uart_context->rx_read_ptr < (uart_context->rx_buffer + uart_context->rx_buffer_len));
+ 
++  if (uart_context->sw_flow_control) {
++    CORE_DECLARE_IRQ_STATE;
++    CORE_ENTER_ATOMIC();
++    if (uart_context->ctrl_char_scan_ptr == NULL) {
++      uart_context->ctrl_char_scan_ptr = write_ptr;
++    }
++    CORE_EXIT_ATOMIC();
++  }
++
+   if (uart_context->rx_read_ptr == write_ptr) {
+     // No more data available to be read. Arm the new data detection descriptor.
+     // [reception_room]
+@@ -1448,8 +1437,9 @@ static size_t read_rx_buffer(sl_iostream_uart_context_t * uart_context,
+         uart_context->ctrl_char_scan_ptr = uart_context->rx_buffer;
+       }
+ 
+-      SL_LOG_DEBUG_ASSERT(uart_context->ctrl_char_scan_ptr >= uart_context->rx_buffer
+-                 && uart_context->ctrl_char_scan_ptr < (uart_context->rx_buffer + uart_context->rx_buffer_len));
++      SL_LOG_DEBUG_ASSERT(uart_context->ctrl_char_scan_ptr == NULL
++                 || (uart_context->ctrl_char_scan_ptr >= uart_context->rx_buffer
++                     && uart_context->ctrl_char_scan_ptr < (uart_context->rx_buffer + uart_context->rx_buffer_len)));
+ 
+       CORE_EXIT_ATOMIC();
+     }
+@@ -1511,6 +1501,7 @@ static bool __uart_async_rx_dma_callback(unsigned int channel, unsigned int sequ
+       if (c == UARTXON || c == UARTXOFF) {
+         // Remote sent control byte when RX buffer is full, handle it.
+         sl_atomic_store(uart_context->xon, (c == UARTXON));
++        uart_context->ctrl_char_scan_ptr = NULL;
+       }
+     }
+ 

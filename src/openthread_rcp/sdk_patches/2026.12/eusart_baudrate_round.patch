@@ -1,0 +1,14 @@
+diff --git a/platform_core/platform/emlib/src/em_eusart.c b/platform_core/platform/emlib/src/em_eusart.c
+index c3ed809..b3aed52 100644
+--- a/platform_core/platform/emlib/src/em_eusart.c
++++ b/platform_core/platform/emlib/src/em_eusart.c
+@@ -686,7 +686,8 @@ void EUSART_BaudrateSet(EUSART_TypeDef *eusart,
+ 
+     if (oversample > 0U) {
+       // Calculate and set the CLKDIV with fractional bits.
+-      clkdiv  = (32 * refFreq) / (baudrate * oversample);
++      const uint32_t denom = baudrate * oversample;
++      clkdiv  = ((32U * refFreq) + (denom / 2U)) / denom;
+       clkdiv -= 32;
+       clkdiv *= 8;
+ 

@@ -1,0 +1,13 @@
+diff --git a/thread/platform-abstraction/efr32/iostream_uart.c b/thread/platform-abstraction/efr32/iostream_uart.c
+index c9643cc..b49f1bc 100644
+--- a/thread/platform-abstraction/efr32/iostream_uart.c
++++ b/thread/platform-abstraction/efr32/iostream_uart.c
+@@ -136,8 +136,6 @@ static void processReceive(void)
+ 
+     otEXPECT(sRxDataReady);
+ 
+-    memset(sReceiveBuffer, 0, IOSTREAM_RX_BUFFER_SIZE);
+-
+ #ifdef SL_CATALOG_KERNEL_PRESENT
+     // Set Read API to non-blocking mode
+     sl_iostream_uart_set_read_block((sl_iostream_uart_t *)sl_iostream_uart_vcom_handle, false);

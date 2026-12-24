@@ -1,0 +1,12 @@
+diff --git a/thread/platform-abstraction/efr32/radio.cpp b/thread/platform-abstraction/efr32/radio.cpp
+index d76cf0f..b063976 100644
+--- a/thread/platform-abstraction/efr32/radio.cpp
++++ b/thread/platform-abstraction/efr32/radio.cpp
+@@ -2128,6 +2128,7 @@ void txCurrentPacket(void)
+ 
+         // CSL transmissions don't use CSMA but MAC accounts for single CCA time.
+         // cslCsmaConfig is set to SL_RAIL_CSMA_CONFIG_SINGLE_CCA above.
++        cslCsmaConfig.cca_threshold_dbm = sli_ot_radio_interface_get_cca_threshold();
+         status = sli_ot_radio_interface_rail_start_scheduled_cca_csma_tx(sCurrentTxPacket->frame.mChannel,
+                                                                          txOptions,
+                                                                          &scheduleTxOptions,
