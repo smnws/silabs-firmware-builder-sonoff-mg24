@@ -5,6 +5,9 @@ filename: "{manifest_name}_{ot_rcp_version.split('/')[-1]}_gsdk_{sdk_version}"
 sdk: "simplicity_sdk:2026.12.0"
 toolchain: "llvm:23.1.0"
 
+version_overrides:
+  openthread_revision: 1
+
 toolchain_settings:
   - option: llvm_compiler_option
     value: -O2
@@ -31,6 +34,9 @@ add_components:
 
 sdk_patches:
   - 2026.12/disable_gp_rx_filter.patch
+  - 2026.12/eusart_baudrate_round.patch
+  - 2026.12/csl_csma_cca_threshold.patch
+  - 2026.12/uart_rx_drop_memset.patch
 
 configuration:
   SL_IOSTREAM_EUSART_VCOM_FLOW_CONTROL_TYPE: SL_IOSTREAM_EUSART_UART_FLOW_CTRL_NONE
@@ -46,6 +52,10 @@ c_defines:
   OPENTHREAD_CONFIG_NCP_TX_BUFFER_SIZE:
     type: c_flag
     value: 8192
+
+  OPENTHREAD_CONFIG_NCP_HDLC_TX_CHUNK_SIZE:
+    type: c_flag
+    value: 256
 
   OPENTHREAD_CONFIG_MLE_MAX_CHILDREN:
     type: c_flag
